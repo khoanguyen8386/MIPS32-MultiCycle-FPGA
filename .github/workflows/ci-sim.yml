@@ -1,0 +1,45 @@
+name: RTL Simulation CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  verify-multicycle-mips:
+    name: Verify Multi-Cycle MIPS + 15-State FSM Extension (Icarus Verilog)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iverilog
+          iverilog -V | head -n 1
+
+      - name: Run Base Multi-Cycle MIPS Suite (23 Testbenches)
+        run: |
+          set -e
+          mkdir -p sim
+          sed -i 's/\r$//' run_lab.sh
+          sh run_lab.sh all | tee /tmp/base_sim.log
+          ! grep -iE "FAIL|ERROR" /tmp/base_sim.log
+          grep -q "PASS tb_top" /tmp/base_sim.log
+          grep -q "PASS tb_cpu_board" /tmp/base_sim.log
+
+      - name: Run 15-State FSM Extension + Mutation Suite (exp12)
+        run: |
+          set -e
+          cd exp12
+          iverilog -g2005 -o /tmp/tb_exp12.vvp \
+            ../src/alu.v ../src/flopenr.v ../src/flopr.v ../src/mux2.v ../src/mux3.v ../src/mux4.v ../src/sl2.v \
+            ../fpga/mem_dbg.v ../fpga/regfile_dbg.v \
+            aludec_exp12.v immext_exp12.v maindec_exp12.v datapath_dbg_exp12.v mips_dbg_exp12.v tb_exp12.v
+          vvp -n /tmp/tb_exp12.vvp | tee /tmp/exp12_sim.log
+          grep -qi "PASS" /tmp/exp12_sim.log
+          ! grep -qi "FAIL" /tmp/exp12_sim.log
